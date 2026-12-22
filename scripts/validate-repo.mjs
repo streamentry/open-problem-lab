@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { readJson, root, walkFiles } from "./lib/files.mjs";
+import { findPackIntegrityErrors } from "./lib/pack-integrity.mjs";
 
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 addFormats(ajv);
@@ -158,11 +159,14 @@ const validateProblemPacks = async (schemas) => {
       evidenceIds.add(record.id);
     }
 
+    let claims = [];
+    let replications = [];
+
     // Validate claims.json if it exists — the claim lifecycle is now enforced.
     const claimsPath = path.join(packDir, "claims.json");
     try {
       await fs.access(claimsPath);
-      const claims = JSON.parse(await fs.readFile(claimsPath, "utf8"));
+      claims = JSON.parse(await fs.readFile(claimsPath, "utf8"));
       assert(Array.isArray(claims), `${relativeDir}/claims.json must be an array.`);
       assert(claims.length > 0, `${relativeDir}/claims.json must not be empty.`);
       for (const claim of claims) {
@@ -205,35 +209,34 @@ const validateProblemPacks = async (schemas) => {
     const replicationPath = path.join(packDir, "replication.json");
     try {
       await fs.access(replicationPath);
-      const replications = JSON.parse(await fs.readFile(replicationPath, "utf8"));
+      replications = JSON.parse(await fs.readFile(replicationPath, "utf8"));
       assert(
         Array.isArray(replications),
         `${relativeDir}/replication.json must be an array.`
       );
       assert(replications.length > 0, `${relativeDir}/replication.json must not be empty.`);
-      // Build claim ID set from claims.json (or empty if no claims)
-      const claimIds = new Set();
-      try {
-        const claimsData = JSON.parse(await fs.readFile(claimsPath, "utf8"));
-        for (const c of claimsData) claimIds.add(c.id);
-      } catch {
-        // No claims.json
-      }
       for (const record of replications) {
         validateJson(
           schemas.replication,
           record,
           `${relativeDir}/replication.json:${record.id ?? "unknown"}`
         );
-        assert(
-          claimIds.has(record.claim_id),
-          `${relativeDir}/replication.json:${record.id} references missing claim ${record.claim_id}`
-        );
       }
     } catch (err) {
       if (err.code !== "ENOENT" && err.code !== "ENODATA") throw err;
       // No replication.json — acceptable
     }
+
+    const integrityErrors = findPackIntegrityErrors({
+      tasks,
+      evidence,
+      claims,
+      replications
+    });
+    assert(
+      integrityErrors.length === 0,
+      `${relativeDir} failed integrity checks:\n${integrityErrors.join("\n")}`
+    );
   }
 };
 
@@ -424,6 +427,26 @@ const validateAgentRadarFreshness = async () =>
 const validateIndexFreshness = async () =>
   runGenerator("scripts/generate-index.mjs", "Problem pack index");
 
+const validateRuleTests = async () =>
+  new Promise((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      ["--test", "scripts/lib/pack-integrity.test.mjs"],
+      { cwd: root, stdio: "pipe" }
+    );
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Validator rule tests failed.\n${output.trim()}`));
+    });
+  });
+
 const validateFormatting = async () =>
   new Promise((resolve, reject) => {
     const child = spawn("pnpm", ["--silent", "exec", "prettier", "--check", "."], {
@@ -457,6 +480,7 @@ const validateFormatting = async () =>
   });
 
 const main = async () => {
+  await validateRuleTests();
   const schemas = await compileSchemas();
   await validateProblemPacks(schemas);
   await validateEvidenceSourceIdentities();
