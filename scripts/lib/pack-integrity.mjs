@@ -9,6 +9,43 @@ const duplicateIdErrors = (kind, records) => {
     .map(([id]) => `duplicate ${kind} id ${id}`);
 };
 
+const ACCEPTED_STATUSES = new Set(["accepted", "field-tested"]);
+const NEVER_ACCEPTED_STATUSES = new Set([
+  "unverified",
+  "dry-lab-verified",
+  "needs-replication",
+  "replicated",
+  "rejected"
+]);
+
+// AGENTS.md (claim lifecycle), SAFETY.md (high-risk handling) and the claim
+// schema's accepted_date description state these rules. Whether a listed review
+// actually took place is not recorded in a pack, so reviewers must check that.
+const acceptanceErrors = (claim, hasConfirmedReplication) => {
+  const errors = [];
+  const isAccepted = ACCEPTED_STATUSES.has(claim.status);
+  const isHighSafety = claim.safety_level === "high";
+
+  if (isHighSafety && !claim.review_required.includes("domain-reviewer")) {
+    errors.push(`claim ${claim.id} is high-safety but does not require domain-reviewer`);
+  }
+  const requiresReplication = isHighSafety || claim.review_required.includes("replicator");
+  if (requiresReplication && isAccepted && !hasConfirmedReplication) {
+    errors.push(
+      `claim ${claim.id} requires replication and has status ${claim.status} but no confirming replication by someone other than its submitter`
+    );
+  }
+  if ((isAccepted || claim.status === "deprecated") && !claim.accepted_date) {
+    errors.push(`claim ${claim.id} has status ${claim.status} but no accepted_date`);
+  }
+  if (NEVER_ACCEPTED_STATUSES.has(claim.status) && claim.accepted_date) {
+    errors.push(
+      `claim ${claim.id} has an accepted_date but status ${claim.status}, which means it was never accepted`
+    );
+  }
+  return errors;
+};
+
 const normalizeName = (name) => name.normalize("NFKC").trim().toLocaleLowerCase("en");
 
 export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications }) => {
@@ -37,6 +74,7 @@ export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications 
   }
 
   for (const claim of claims) {
+    errors.push(...acceptanceErrors(claim, confirmedClaimIds.has(claim.id)));
     if (claim.status === "replicated" && !confirmedClaimIds.has(claim.id)) {
       errors.push(
         `claim ${claim.id} has status replicated but no confirming replication by someone other than its submitter`

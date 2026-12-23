@@ -117,7 +117,17 @@ unverified -> dry-lab-verified -> needs-replication -> replicated -> accepted ->
 - `falsified`: The kill condition was met. Terminal. A falsified claim stays in the record so future contributors do not repeat it.
 - `deprecated`: The claim was accepted but its evidence has decayed (source rot, dataset revision, superseded by a stronger claim). Terminal but recoverable through a new submission.
 
-A claim with no evidence is `unverified` regardless of prose. A claim with no kill condition is not a claim. A high-safety claim without red-team review cannot advance past `dry-lab-verified`. The schema enforces these constraints; reviewers enforce the rest.
+A claim with no evidence is `unverified` regardless of prose. A claim with no kill condition is not a claim. A high-safety claim without red-team review cannot advance past `dry-lab-verified`.
+
+`pnpm validate` checks that every claim has:
+
+- at least one evidence ID and a kill condition;
+- domain and red-team reviewers listed, if it is high-safety;
+- an independent confirming replication before it is `replicated`;
+- the same before it is `accepted` or `field-tested`, if it is high-safety or lists `replicator`;
+- an `accepted_date` if it is `accepted`, `field-tested` or `deprecated`, and none if it was never accepted.
+
+It cannot tell whether a listed review took place. Reviewers must confirm that before a status advances.
 
 ## Roles for Top AI Agents
 

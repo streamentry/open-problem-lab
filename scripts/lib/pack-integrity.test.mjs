@@ -7,6 +7,7 @@ const claim = (overrides = {}) => ({
   id: "claim-a",
   status: "unverified",
   submitter: "alice",
+  review_required: ["domain-reviewer"],
   ...overrides
 });
 
@@ -100,4 +101,113 @@ test("rejects a claim listing another claim's replication record", () => {
   });
   assert.equal(errors.length, 1);
   assert.match(errors[0], /claim-b/);
+});
+
+const highClaim = (overrides = {}) =>
+  claim({
+    safety_level: "high",
+    review_required: ["domain-reviewer", "red-team-reviewer"],
+    ...overrides
+  });
+
+for (const status of ["accepted", "field-tested"]) {
+  const accepted = { status, accepted_date: "2026-01-02" };
+
+  test(`rejects a high-safety ${status} claim without an independent confirming replication`, () => {
+    for (const replications of [
+      [],
+      [replication({ result: "partially-confirmed" })],
+      [replication({ claim_id: "claim-b" })]
+    ]) {
+      const errors = errorsFor({
+        claims: [highClaim(accepted), claim({ id: "claim-b" })],
+        replications
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /claim-a requires replication .* no confirming replication/);
+    }
+  });
+
+  test(`accepts a high-safety ${status} claim with an independent confirming replication`, () => {
+    const errors = errorsFor({
+      claims: [highClaim(accepted)],
+      replications: [replication()]
+    });
+    assert.deepEqual(errors, []);
+  });
+
+  test(`leaves replication of a lower-safety ${status} claim to reviewers`, () => {
+    for (const safety_level of ["low", "medium"]) {
+      assert.deepEqual(errorsFor({ claims: [claim({ ...accepted, safety_level })] }), []);
+    }
+  });
+
+  test(`rejects status ${status} without an accepted_date`, () => {
+    const errors = errorsFor({ claims: [claim({ status })] });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /no accepted_date/);
+  });
+}
+
+test("rejects an accepted_date on a claim that has not been accepted", () => {
+  for (const status of [
+    "unverified",
+    "dry-lab-verified",
+    "needs-replication",
+    "replicated",
+    "rejected"
+  ]) {
+    const errors = errorsFor({
+      claims: [claim({ status, accepted_date: "2026-01-02" })],
+      replications: status === "replicated" ? [replication()] : []
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /has an accepted_date but status/);
+  }
+});
+
+test("keeps the accepted_date of a claim that was later deprecated or falsified", () => {
+  for (const status of ["deprecated", "falsified"]) {
+    const errors = errorsFor({
+      claims: [claim({ status, accepted_date: "2026-01-02" })]
+    });
+    assert.deepEqual(errors, []);
+  }
+});
+
+test("rejects a high-safety claim that does not require a domain reviewer", () => {
+  const errors = errorsFor({
+    claims: [highClaim({ review_required: ["red-team-reviewer"] })]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /does not require domain-reviewer/);
+});
+
+test("rejects a deprecated claim without an accepted_date", () => {
+  const errors = errorsFor({ claims: [claim({ status: "deprecated" })] });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /no accepted_date/);
+});
+
+test("rejects an accepted claim that lists replicator but has no confirming replication", () => {
+  const accepted = claim({
+    status: "accepted",
+    accepted_date: "2026-01-02",
+    safety_level: "medium",
+    review_required: ["domain-reviewer", "replicator"]
+  });
+  const errors = errorsFor({ claims: [accepted] });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /requires replication/);
+  assert.deepEqual(errorsFor({ claims: [accepted], replications: [replication()] }), []);
+});
+
+test("does not count self-replication toward accepting a high-safety claim", () => {
+  const errors = errorsFor({
+    claims: [highClaim({ status: "accepted", accepted_date: "2026-01-02" })],
+    replications: [replication({ replicator: "alice" })]
+  });
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /self-replication/);
+  assert.match(errors[1], /requires replication/);
 });
