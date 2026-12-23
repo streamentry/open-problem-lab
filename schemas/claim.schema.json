@@ -87,7 +87,7 @@
     },
     "review_required": {
       "type": "array",
-      "description": "Reviewer roles required before this claim can advance to 'accepted'. At least one is required. For high safety_level claims, red-team-reviewer is required.",
+      "description": "Reviewer roles required before this claim can advance to 'accepted'. At least one is required. For high safety_level claims, domain-reviewer and red-team-reviewer are required.",
       "items": {
         "type": "string",
         "enum": [
