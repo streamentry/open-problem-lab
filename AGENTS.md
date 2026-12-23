@@ -123,6 +123,8 @@ A claim with no evidence is `unverified` regardless of prose. A claim with no ki
 
 - at least one evidence ID and a kill condition;
 - domain and red-team reviewers listed, if it is high-safety;
+- a domain reviewer and at least one limitation listed, if it is medium-safety;
+- every replication record that targets it in `replication_records`, including failed ones;
 - an independent confirming replication before it is `replicated`;
 - the same before it is `accepted` or `field-tested`, if it is high-safety or lists `replicator`;
 - an `accepted_date` if it is `accepted`, `field-tested` or `deprecated`, and none if it was never accepted.

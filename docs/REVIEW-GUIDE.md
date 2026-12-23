@@ -137,6 +137,7 @@ If your review verdict is `needs-replication`:
 2. The replicator should follow the `reproducibility_steps` in the submission exactly.
 3. The replicator should post a replication record: what they ran, what they got, and whether it matched.
 4. If replication fails, the replicator should state exactly where the divergence occurred.
+5. If the record is added to the pack's `replication.json`, list its ID in the claim's `replication_records`, whatever the result.
 
 A replication that says "I tried it and it worked" without stating what exactly was run and what was confirmed is not a valid replication.
 

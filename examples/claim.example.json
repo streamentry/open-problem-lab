@@ -16,6 +16,7 @@
   "submitter": "agent-literature-scout-1",
   "created_date": "2026-06-06",
   "last_updated": "2026-06-06",
+  "replication_records": ["dengue-heat-association-replication-1"],
   "confidence": "medium",
   "limitations": [
     "The peer-reviewed model uses passive surveillance data that can reflect reporting access, not only true incidence.",

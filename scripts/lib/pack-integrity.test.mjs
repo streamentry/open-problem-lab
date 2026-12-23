@@ -42,9 +42,11 @@ test("accepts an unverified claim with no replication", () => {
 
 for (const kind of ["tasks", "evidence", "claims", "replications"]) {
   test(`rejects a duplicate id within ${kind}`, () => {
-    const record = kind === "replications" ? replication() : claim();
+    const record =
+      kind === "replications" ? replication() : claim({ replication_records: ["rep-a"] });
     const errors = errorsFor({
-      claims: [claim()],
+      claims: [claim({ replication_records: ["rep-a"] })],
+      replications: [replication()],
       [kind]: [record, record]
     });
     assert.equal(errors.length, 1);
@@ -54,7 +56,7 @@ for (const kind of ["tasks", "evidence", "claims", "replications"]) {
 
 test("rejects self-replication, ignoring case and surrounding space", () => {
   const errors = errorsFor({
-    claims: [claim()],
+    claims: [claim({ replication_records: ["rep-a"] })],
     replications: [replication({ replicator: " Alice " })]
   });
   assert.equal(errors.length, 1);
@@ -69,8 +71,9 @@ test("rejects a replication record for a claim that does not exist", () => {
 
 test("rejects status replicated without any confirming record", () => {
   for (const replications of [[], [replication({ result: "partially-confirmed" })]]) {
+    const replication_records = replications.map(({ id }) => id);
     const errors = errorsFor({
-      claims: [claim({ status: "replicated" })],
+      claims: [claim({ status: "replicated", replication_records })],
       replications
     });
     assert.equal(errors.length, 1);
@@ -80,7 +83,7 @@ test("rejects status replicated without any confirming record", () => {
 
 test("does not count a self-replication as confirmation", () => {
   const errors = errorsFor({
-    claims: [claim({ status: "replicated" })],
+    claims: [claim({ status: "replicated", replication_records: ["rep-a"] })],
     replications: [replication({ replicator: "alice" })]
   });
   assert.equal(errors.length, 2);
@@ -96,7 +99,10 @@ test("rejects a claim listing a replication record that does not exist", () => {
 
 test("rejects a claim listing another claim's replication record", () => {
   const errors = errorsFor({
-    claims: [claim(), claim({ id: "claim-b", replication_records: ["rep-a"] })],
+    claims: [
+      claim({ replication_records: ["rep-a"] }),
+      claim({ id: "claim-b", replication_records: ["rep-a"] })
+    ],
     replications: [replication()]
   });
   assert.equal(errors.length, 1);
@@ -119,8 +125,13 @@ for (const status of ["accepted", "field-tested"]) {
       [replication({ result: "partially-confirmed" })],
       [replication({ claim_id: "claim-b" })]
     ]) {
+      const linkedTo = (id) =>
+        replications.filter((record) => record.claim_id === id).map((record) => record.id);
       const errors = errorsFor({
-        claims: [highClaim(accepted), claim({ id: "claim-b" })],
+        claims: [
+          highClaim({ ...accepted, replication_records: linkedTo("claim-a") }),
+          claim({ id: "claim-b", replication_records: linkedTo("claim-b") })
+        ],
         replications
       });
       assert.equal(errors.length, 1);
@@ -130,7 +141,7 @@ for (const status of ["accepted", "field-tested"]) {
 
   test(`accepts a high-safety ${status} claim with an independent confirming replication`, () => {
     const errors = errorsFor({
-      claims: [highClaim(accepted)],
+      claims: [highClaim({ ...accepted, replication_records: ["rep-a"] })],
       replications: [replication()]
     });
     assert.deepEqual(errors, []);
@@ -138,7 +149,9 @@ for (const status of ["accepted", "field-tested"]) {
 
   test(`leaves replication of a lower-safety ${status} claim to reviewers`, () => {
     for (const safety_level of ["low", "medium"]) {
-      assert.deepEqual(errorsFor({ claims: [claim({ ...accepted, safety_level })] }), []);
+      const limitations = ["Synthetic limitation."];
+      const claims = [claim({ ...accepted, safety_level, limitations })];
+      assert.deepEqual(errorsFor({ claims }), []);
     }
   });
 
@@ -157,9 +170,11 @@ test("rejects an accepted_date on a claim that has not been accepted", () => {
     "replicated",
     "rejected"
   ]) {
+    const replications = status === "replicated" ? [replication()] : [];
+    const replication_records = replications.map(({ id }) => id);
     const errors = errorsFor({
-      claims: [claim({ status, accepted_date: "2026-01-02" })],
-      replications: status === "replicated" ? [replication()] : []
+      claims: [claim({ status, accepted_date: "2026-01-02", replication_records })],
+      replications
     });
     assert.equal(errors.length, 1);
     assert.match(errors[0], /has an accepted_date but status/);
@@ -183,6 +198,14 @@ test("rejects a high-safety claim that does not require a domain reviewer", () =
   assert.match(errors[0], /does not require domain-reviewer/);
 });
 
+test("rejects a high-safety claim that does not require a red-team reviewer", () => {
+  const errors = errorsFor({
+    claims: [highClaim({ review_required: ["domain-reviewer"] })]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /high-safety but does not require red-team-reviewer/);
+});
+
 test("rejects a deprecated claim without an accepted_date", () => {
   const errors = errorsFor({ claims: [claim({ status: "deprecated" })] });
   assert.equal(errors.length, 1);
@@ -194,20 +217,81 @@ test("rejects an accepted claim that lists replicator but has no confirming repl
     status: "accepted",
     accepted_date: "2026-01-02",
     safety_level: "medium",
+    limitations: ["Synthetic limitation."],
     review_required: ["domain-reviewer", "replicator"]
   });
   const errors = errorsFor({ claims: [accepted] });
   assert.equal(errors.length, 1);
   assert.match(errors[0], /requires replication/);
-  assert.deepEqual(errorsFor({ claims: [accepted], replications: [replication()] }), []);
+  const linked = { ...accepted, replication_records: ["rep-a"] };
+  assert.deepEqual(errorsFor({ claims: [linked], replications: [replication()] }), []);
 });
 
 test("does not count self-replication toward accepting a high-safety claim", () => {
   const errors = errorsFor({
-    claims: [highClaim({ status: "accepted", accepted_date: "2026-01-02" })],
+    claims: [
+      highClaim({
+        status: "accepted",
+        accepted_date: "2026-01-02",
+        replication_records: ["rep-a"]
+      })
+    ],
     replications: [replication({ replicator: "alice" })]
   });
   assert.equal(errors.length, 2);
   assert.match(errors[0], /self-replication/);
   assert.match(errors[1], /requires replication/);
+});
+
+test("rejects a replication record its claim does not list, whatever the result", () => {
+  for (const result of ["confirmed", "partially-confirmed", "failed", "inconclusive"]) {
+    for (const replication_records of [undefined, []]) {
+      const errors = errorsFor({
+        claims: [claim({ replication_records })],
+        replications: [replication({ result })]
+      });
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /claim-a does not list replication record rep-a/);
+    }
+  }
+});
+
+test("names only the unlisted record when a claim lists some of its replications", () => {
+  const errors = errorsFor({
+    claims: [claim({ status: "replicated", replication_records: ["rep-a"] })],
+    replications: [replication(), replication({ id: "rep-b", result: "failed" })]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /does not list replication record rep-b/);
+});
+
+test("rejects a medium-safety claim without limitations", () => {
+  for (const limitations of [undefined, [], ["      "]]) {
+    const errors = errorsFor({
+      claims: [claim({ safety_level: "medium", limitations })]
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /medium-safety but states no limitations/);
+  }
+});
+
+test("rejects a medium-safety claim that does not require a domain reviewer", () => {
+  const errors = errorsFor({
+    claims: [
+      claim({
+        safety_level: "medium",
+        limitations: ["Synthetic limitation."],
+        review_required: ["replicator"]
+      })
+    ]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /medium-safety but does not require domain-reviewer/);
+});
+
+test("does not require limitations or a domain reviewer for a low-safety claim", () => {
+  const errors = errorsFor({
+    claims: [claim({ safety_level: "low", review_required: ["field-reality-reviewer"] })]
+  });
+  assert.deepEqual(errors, []);
 });

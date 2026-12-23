@@ -18,6 +18,29 @@ const NEVER_ACCEPTED_STATUSES = new Set([
   "rejected"
 ]);
 
+// SAFETY.md requires domain review above low risk, red-team review for high
+// risk, and explicit limitations for
+// medium risk. It does not state limitations for high risk, so neither does this.
+const safetyLevelErrors = (claim) => {
+  const errors = [];
+  const level = claim.safety_level;
+  if (
+    (level === "medium" || level === "high") &&
+    !claim.review_required.includes("domain-reviewer")
+  ) {
+    errors.push(
+      `claim ${claim.id} is ${level}-safety but does not require domain-reviewer`
+    );
+  }
+  if (level === "high" && !claim.review_required.includes("red-team-reviewer")) {
+    errors.push(`claim ${claim.id} is high-safety but does not require red-team-reviewer`);
+  }
+  if (level === "medium" && !claim.limitations?.some((text) => text.trim())) {
+    errors.push(`claim ${claim.id} is medium-safety but states no limitations`);
+  }
+  return errors;
+};
+
 // AGENTS.md (claim lifecycle), SAFETY.md (high-risk handling) and the claim
 // schema's accepted_date description state these rules. Whether a listed review
 // actually took place is not recorded in a pack, so reviewers must check that.
@@ -26,9 +49,6 @@ const acceptanceErrors = (claim, hasConfirmedReplication) => {
   const isAccepted = ACCEPTED_STATUSES.has(claim.status);
   const isHighSafety = claim.safety_level === "high";
 
-  if (isHighSafety && !claim.review_required.includes("domain-reviewer")) {
-    errors.push(`claim ${claim.id} is high-safety but does not require domain-reviewer`);
-  }
   const requiresReplication = isHighSafety || claim.review_required.includes("replicator");
   if (requiresReplication && isAccepted && !hasConfirmedReplication) {
     errors.push(
@@ -71,9 +91,15 @@ export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications 
     } else if (record.result === "confirmed") {
       confirmedClaimIds.add(claim.id);
     }
+    // The claim schema reads an absent link as "no replication has been attempted",
+    // so an unlisted failed replication would be hidden from the claim's readers.
+    if (claim && !claim.replication_records?.includes(record.id)) {
+      errors.push(`claim ${claim.id} does not list replication record ${record.id}`);
+    }
   }
 
   for (const claim of claims) {
+    errors.push(...safetyLevelErrors(claim));
     errors.push(...acceptanceErrors(claim, confirmedClaimIds.has(claim.id)));
     if (claim.status === "replicated" && !confirmedClaimIds.has(claim.id)) {
       errors.push(
