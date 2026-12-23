@@ -198,3 +198,7 @@ sequenceDiagram
   Reviewer->>PR: Convert Protocol Notes to follow-up
   PR->>Repo: Merge accepted knowledge
 ```
+
+## Search and AI visibility
+
+Follow [the SEO and GEO rules](docs/SEO-GEO.md) when changing the README, problem packs or public documentation. Visibility never justifies a stronger claim, an early publication or a weaker check.
