@@ -13,7 +13,7 @@ This directory contains deterministic repository automation. Scripts here genera
 - `check-reproducibility.mjs`: checks that task-map and artifact expectations remain coherent.
 - `verify-sources.mjs`: verifies live evidence URLs, retrying one transient GET timeout or retryable HTTP status.
 - `lib/files.mjs`: shared root/path helpers.
-- `lib/pack-integrity.mjs`: cross-record rules per pack (unique ids, independent replication, `replicated` status). `validate-repo.mjs` applies them; `validate-repo.mjs` also runs their tests (`pack-integrity.test.mjs`).
+- `lib/pack-integrity.mjs`: cross-record rules per pack (unique ids, independent and linked replication, `replicated` status, safety-level requirements). `validate-repo.mjs` applies them; `validate-repo.mjs` also runs their tests (`pack-integrity.test.mjs`).
 
 ## Diagrams (Mermaid)
 

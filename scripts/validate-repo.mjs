@@ -192,13 +192,6 @@ const validateProblemPacks = async (schemas) => {
           claim.kill_condition && claim.kill_condition.length >= 10,
           `${relativeDir}/claims.json:${claim.id} has no valid kill condition.`
         );
-        // High-safety claims require red-team review
-        if (claim.safety_level === "high") {
-          assert(
-            claim.review_required.includes("red-team-reviewer"),
-            `${relativeDir}/claims.json:${claim.id} is safety_level high but does not require red-team-reviewer.`
-          );
-        }
       }
     } catch (err) {
       if (err.code !== "ENOENT" && err.code !== "ENODATA") throw err;
@@ -284,6 +277,8 @@ const validateEvidenceSourceIdentities = async () => {
 };
 
 const validateExamples = async (schemas) => {
+  const claim = await readJson("examples/claim.example.json");
+  const replication = await readJson("examples/replication.example.json");
   validateJson(
     schemas.agentSubmission,
     await readJson("examples/agent-submission.example.json"),
@@ -294,15 +289,17 @@ const validateExamples = async (schemas) => {
     await readJson("examples/review.example.json"),
     "examples/review.example.json"
   );
-  validateJson(
-    schemas.claim,
-    await readJson("examples/claim.example.json"),
-    "examples/claim.example.json"
-  );
-  validateJson(
-    schemas.replication,
-    await readJson("examples/replication.example.json"),
-    "examples/replication.example.json"
+  validateJson(schemas.claim, claim, "examples/claim.example.json");
+  validateJson(schemas.replication, replication, "examples/replication.example.json");
+  const integrityErrors = findPackIntegrityErrors({
+    tasks: [],
+    evidence: [],
+    claims: [claim],
+    replications: [replication]
+  });
+  assert(
+    integrityErrors.length === 0,
+    `examples/ claim and replication failed integrity checks:\n${integrityErrors.join("\n")}`
   );
 };
 
