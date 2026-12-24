@@ -66,9 +66,73 @@ const acceptanceErrors = (claim, hasConfirmedReplication) => {
   return errors;
 };
 
+// ISO dates (YYYY-MM-DD) compare correctly as strings. The schemas describe each
+// date; these rules only reject orders that cannot be true. `today` is optional so
+// the rules stay pure: without it, nothing is compared with the clock.
+const isAfter = (a, b) => Boolean(a && b) && a > b;
+
+const dayAfter = (isoDate) => {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+};
+
+// One day of slack: a contributor ahead of UTC may record a date the validating
+// machine has not reached yet.
+const futureDateErrors = (kind, record, fields, today) =>
+  today
+    ? fields
+        .filter((field) => isAfter(record[field], dayAfter(today)))
+        .map((field) => `${kind} ${record.id} has ${field} ${record[field]} in the future`)
+    : [];
+
+const evidenceDateErrors = (record, today) => {
+  const errors = futureDateErrors("evidence", record, ["access_date"], today);
+  if (isAfter(record.source_date, record.access_date)) {
+    errors.push(
+      `evidence ${record.id} has source_date ${record.source_date} after access_date ${record.access_date}: a source cannot be read before it exists`
+    );
+  }
+  return errors;
+};
+
+const claimDateErrors = (claim, today) => {
+  const errors = futureDateErrors("claim", claim, ["last_updated"], today);
+  if (isAfter(claim.created_date, claim.last_updated)) {
+    errors.push(
+      `claim ${claim.id} has created_date ${claim.created_date} after last_updated ${claim.last_updated}`
+    );
+  }
+  if (
+    isAfter(claim.created_date, claim.accepted_date) ||
+    isAfter(claim.accepted_date, claim.last_updated)
+  ) {
+    errors.push(
+      `claim ${claim.id} has accepted_date ${claim.accepted_date} outside its created_date ${claim.created_date} and last_updated ${claim.last_updated}`
+    );
+  }
+  return errors;
+};
+
+const replicationDateErrors = (record, claim, today) => {
+  const errors = futureDateErrors("replication", record, ["replication_date"], today);
+  if (claim && isAfter(claim.created_date, record.replication_date)) {
+    errors.push(
+      `replication ${record.id} is dated ${record.replication_date}, before claim ${claim.id} was created (${claim.created_date})`
+    );
+  }
+  return errors;
+};
+
 const normalizeName = (name) => name.normalize("NFKC").trim().toLocaleLowerCase("en");
 
-export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications }) => {
+export const findPackIntegrityErrors = ({
+  tasks,
+  evidence,
+  claims,
+  replications,
+  today
+}) => {
   const claimsById = new Map(claims.map((claim) => [claim.id, claim]));
   const replicationsById = new Map(replications.map((record) => [record.id, record]));
   const confirmedClaimIds = new Set();
@@ -80,8 +144,11 @@ export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications 
     ...duplicateIdErrors("replication", replications)
   ];
 
+  for (const record of evidence) errors.push(...evidenceDateErrors(record, today));
+
   for (const record of replications) {
     const claim = claimsById.get(record.claim_id);
+    errors.push(...replicationDateErrors(record, claim, today));
     if (!claim) {
       errors.push(`replication ${record.id} references missing claim ${record.claim_id}`);
     } else if (normalizeName(record.replicator) === normalizeName(claim.submitter)) {
@@ -100,6 +167,7 @@ export const findPackIntegrityErrors = ({ tasks, evidence, claims, replications 
 
   for (const claim of claims) {
     errors.push(...safetyLevelErrors(claim));
+    errors.push(...claimDateErrors(claim, today));
     errors.push(...acceptanceErrors(claim, confirmedClaimIds.has(claim.id)));
     if (claim.status === "replicated" && !confirmedClaimIds.has(claim.id)) {
       errors.push(

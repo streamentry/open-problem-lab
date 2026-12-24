@@ -295,3 +295,112 @@ test("does not require limitations or a domain reviewer for a low-safety claim",
   });
   assert.deepEqual(errors, []);
 });
+
+const TODAY = "2026-12-25";
+const evidenceRecord = (overrides = {}) => ({
+  id: "evidence-a",
+  source_date: "2024-05-01",
+  access_date: "2026-06-01",
+  ...overrides
+});
+const datedClaim = (overrides = {}) =>
+  claim({ created_date: "2026-06-01", last_updated: "2026-06-10", ...overrides });
+
+test("accepts records whose dates are in order and not in the future", () => {
+  const errors = errorsFor({
+    today: TODAY,
+    evidence: [evidenceRecord({ access_date: TODAY })],
+    claims: [
+      datedClaim({
+        status: "accepted",
+        accepted_date: "2026-06-10",
+        replication_records: ["rep-a"]
+      })
+    ],
+    replications: [replication({ replication_date: "2026-06-01" })]
+  });
+  assert.deepEqual(errors, []);
+});
+
+test("rejects evidence whose source is dated after it was accessed", () => {
+  const errors = errorsFor({
+    evidence: [evidenceRecord({ source_date: "2026-06-02" })]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /evidence evidence-a has source_date 2026-06-02 after/);
+});
+
+test("rejects an evidence access date in the future", () => {
+  const errors = errorsFor({
+    today: TODAY,
+    evidence: [evidenceRecord({ access_date: "2062-06-01" })]
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /evidence evidence-a has access_date 2062-06-01 in the future/);
+});
+
+test("allows one day ahead of the validating clock, for time zones", () => {
+  const evidence = [evidenceRecord({ access_date: "2026-12-26" })];
+  assert.deepEqual(errorsFor({ today: TODAY, evidence }), []);
+  assert.equal(
+    errorsFor({ today: TODAY, evidence: [evidenceRecord({ access_date: "2026-12-27" })] })
+      .length,
+    1
+  );
+  assert.equal(
+    errorsFor({
+      today: "2026-12-31",
+      evidence: [evidenceRecord({ access_date: "2027-01-01" })]
+    }).length,
+    0
+  );
+});
+
+test("does not check for future dates when no clock is given", () => {
+  const errors = errorsFor({ evidence: [evidenceRecord({ access_date: "2062-06-01" })] });
+  assert.deepEqual(errors, []);
+});
+
+test("rejects a claim last updated before it was created, or in the future", () => {
+  const before = errorsFor({ claims: [datedClaim({ last_updated: "2026-05-31" })] });
+  assert.equal(before.length, 1);
+  assert.match(before[0], /claim claim-a has created_date 2026-06-01 after last_updated/);
+
+  const future = errorsFor({
+    today: TODAY,
+    claims: [datedClaim({ last_updated: "2027-06-10" })]
+  });
+  assert.equal(future.length, 1);
+  assert.match(future[0], /claim claim-a has last_updated 2027-06-10 in the future/);
+});
+
+test("rejects an accepted_date outside the claim's created and updated dates", () => {
+  for (const accepted_date of ["2026-05-31", "2026-06-11"]) {
+    const errors = errorsFor({
+      claims: [datedClaim({ status: "accepted", accepted_date })]
+    });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /claim claim-a has accepted_date .* outside/);
+  }
+});
+
+test("rejects a replication dated before its claim existed, or in the future", () => {
+  const claims = [datedClaim({ replication_records: ["rep-a"] })];
+  const before = errorsFor({
+    claims,
+    replications: [replication({ replication_date: "2026-05-31" })]
+  });
+  assert.equal(before.length, 1);
+  assert.match(before[0], /replication rep-a is dated 2026-05-31, before claim claim-a/);
+
+  const future = errorsFor({
+    today: TODAY,
+    claims,
+    replications: [replication({ replication_date: "2027-01-01" })]
+  });
+  assert.equal(future.length, 1);
+  assert.match(
+    future[0],
+    /replication rep-a has replication_date 2027-01-01 in the future/
+  );
+});

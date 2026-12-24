@@ -96,6 +96,10 @@ const compileSchemas = async () => ({
   replication: ajv.compile(await loadSchema("replication"))
 });
 
+// The only clock read in validation. It rejects dates in the future, so a pack
+// that passes today keeps passing later.
+const today = new Date().toISOString().slice(0, 10);
+
 const validateProblemPacks = async (schemas) => {
   const problemRoot = path.join(root, "problem-packs");
   const problemJsonFiles = await walkFiles(
@@ -224,7 +228,8 @@ const validateProblemPacks = async (schemas) => {
       tasks,
       evidence,
       claims,
-      replications
+      replications,
+      today
     });
     assert(
       integrityErrors.length === 0,
@@ -295,7 +300,8 @@ const validateExamples = async (schemas) => {
     tasks: [],
     evidence: [],
     claims: [claim],
-    replications: [replication]
+    replications: [replication],
+    today
   });
   assert(
     integrityErrors.length === 0,

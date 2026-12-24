@@ -127,7 +127,10 @@ A claim with no evidence is `unverified` regardless of prose. A claim with no ki
 - every replication record that targets it in `replication_records`, including failed ones;
 - an independent confirming replication before it is `replicated`;
 - the same before it is `accepted` or `field-tested`, if it is high-safety or lists `replicator`;
-- an `accepted_date` if it is `accepted`, `field-tested` or `deprecated`, and none if it was never accepted.
+- an `accepted_date` if it is `accepted`, `field-tested` or `deprecated`, and none if it was never accepted;
+- dates in a possible order: created, then accepted, then last updated, none in the future.
+
+It also rejects an evidence record whose source is dated after it was accessed or whose access date is in the future, and a replication dated before its claim was created or in the future. It does not judge whether a date is the right one for the source.
 
 It cannot tell whether a listed review took place. Reviewers must confirm that before a status advances.
 
