@@ -1,0 +1,8 @@
+{
+  "name": "wrangler-deploy",
+  "private": true,
+  "description": "Locked Wrangler for the Cloudflare deployment job only.",
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  }
+}
