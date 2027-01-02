@@ -3,7 +3,16 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { build, clip, escape, packPage, readPacks, SITE } from "./build.mjs";
+import {
+  build,
+  clip,
+  escape,
+  packDates,
+  packPage,
+  readPacks,
+  sitemap,
+  SITE
+} from "./build.mjs";
 import { canonicalOf, filesIn } from "./hosting.mjs";
 
 const folder = mkdtempSync(join(tmpdir(), "opl-"));
@@ -54,6 +63,19 @@ test("pack text cannot inject markup or script links", () => {
   });
   assert.doesNotMatch(html, /<img|javascript:/);
   assert.equal(html.match(/<\/script>/g).length, 1);
+});
+
+test("a page is dated only when Git can say when its pack changed", () => {
+  const [pack] = readPacks(undefined, new Map());
+  assert.equal(pack.updated, null);
+  assert.doesNotMatch(packPage(pack), /Pack last changed|dateModified/);
+  assert.doesNotMatch(sitemap([pack]), /lastmod/);
+
+  const dated = { ...pack, updated: "2026-01-02" };
+  assert.match(packPage(dated), /<time datetime="2026-01-02">/);
+  assert.match(packPage(dated), /"dateModified":"2026-01-02"/);
+  assert.equal(sitemap([dated]).match(/<lastmod>2026-01-02<\/lastmod>/g).length, 2);
+  assert.equal(packDates(folder).size, 0, "a folder outside Git gives no dates");
 });
 
 test("descriptions end at a word", () => {
