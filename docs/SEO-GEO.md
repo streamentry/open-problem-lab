@@ -47,23 +47,24 @@ never report one unless you have observed it.
 11. Give data and results stable paths. If a file must move, update every link to it.
 12. Put important facts in text, not only in images, and give images useful `alt` text.
 
-## If a website is added
+## The website
 
-There is no website today, so there is nothing for IndexNow to announce: the protocol needs
-a key file on a host the project controls, which github.com is not. Publishing a site is an
-owner decision. If one is approved, it must have all of these from the first deployment:
+`site/build.mjs` builds <https://runlumi.app/open-problem-lab/> from the problem packs. It
+must keep all of these:
 
 13. A unique title, description, `<h1>` and absolute canonical URL on every page, with the
     main text in the HTML and JSON-LD that matches what is visible.
-14. A sitemap of canonical, indexable pages with true `lastmod` dates, submitted in Google
-    Search Console and Bing Webmaster Tools.
+14. A sitemap of canonical, indexable pages with true `lastmod` dates. The build takes them
+    from Git and omits them when the history is incomplete.
 15. `noindex` on drafts and unreviewed material.
-16. A build check that fails when rules 13 to 15 are broken.
-17. A post-deployment IndexNow job that sends only added, changed and removed pages. Copy
-    the tested one from [Bridge](https://github.com/streamentry/Bridge/blob/main/scripts/indexnow.mjs).
+16. A build check for rules 13 to 15 (`site/build.test.mjs`). It cannot tell whether a date is
+    true.
+17. A post-deployment IndexNow job that sends only added, changed and removed pages.
 
-On a `github.io` project path, a project-level `robots.txt` has no effect; crawlers read
-only the file at the root of the host. `llms.txt` is optional, and Google Search ignores it.
+Submitting the sitemap in Google Search Console and Bing Webmaster Tools is the owner's step.
+
+A project-level `robots.txt` has no effect under a shared host; crawlers read only the file
+at the root of the host. `llms.txt` is optional, and Google Search ignores it.
 
 ## Sources
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Build the public site from the problem packs: node site/build.mjs [output]
 // Every statement about a pack comes from its own files, so the site cannot drift from them.
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -61,7 +62,34 @@ const webUrl = (value) => (/^https?:\/\//i.test(value ?? "") ? value : null);
 const jsonLd = (data) =>
   `<script type="application/ld+json">${JSON.stringify(data).replaceAll("<", "\\u003c")}</script>`;
 
-export function readPacks(folder = join(root, "problem-packs")) {
+const PACK_FILES = ["problem.json", "problem.md", "evidence.json", "tasks.json"];
+
+/**
+ * The day each pack's published files last changed, from Git. A shallow clone or a
+ * missing Git gives no date, so a page never claims one that cannot be checked.
+ */
+export function packDates(cwd = root) {
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const dates = new Map();
+  try {
+    if (git("rev-parse", "--is-shallow-repository").trim() !== "false") return dates;
+    const log = git("log", "--format=%x00%cs", "--name-only", "--", "problem-packs");
+    for (const commit of log.split("\0").slice(1)) {
+      const [date, ...files] = commit.split("\n").filter(Boolean);
+      for (const file of files) {
+        const [, group, slug, name] = file.split("/");
+        const path = `${group}/${slug}/`;
+        if (PACK_FILES.includes(name) && !dates.has(path)) dates.set(path, date);
+      }
+    }
+  } catch {
+    dates.clear();
+  }
+  return dates;
+}
+
+export function readPacks(folder = join(root, "problem-packs"), dates = packDates()) {
   const directories = (path) =>
     readdirSync(path, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -78,6 +106,7 @@ export function readPacks(folder = join(root, "problem-packs")) {
         ...problem,
         group,
         path: `${group}/${slug}/`,
+        updated: dates.get(`${group}/${slug}/`) ?? null,
         question: question?.replace(/[*`]/g, "") ?? null,
         evidence: JSON.parse(read("evidence.json")),
         tasks: JSON.parse(read("tasks.json"))
@@ -231,6 +260,7 @@ export function packPage(pack) {
 <nav class="crumbs" aria-label="Breadcrumb"><a href="${BASE}">Problems</a> <span aria-hidden="true">/</span> <a href="${BASE}#${pack.group}">${escape(words(pack.group))}</a></nav>
 <h1>${escape(pack.title)}</h1>
 ${pack.question ? `<p class="question">${escape(pack.question)}</p>` : ""}
+${pack.updated ? `<p class="muted">Pack last changed <time datetime="${pack.updated}">${pack.updated}</time>.</p>` : ""}
 <dl class="totals"><div><dt>Place</dt><dd>${escape(pack.region.map(place).join(", "))}</dd></div><div><dt>Risk level</dt><dd>${escape(words(pack.safety_level))}</dd></div><div><dt>Source records</dt><dd>${pack.evidence.length}</dd></div><div><dt>Open tasks</dt><dd>${openTasks(pack).length}</dd></div></dl>
 </div></section>
 <section><div class="wrap split">
@@ -258,6 +288,7 @@ ${pack.question ? `<p class="question">${escape(pack.question)}</p>` : ""}
           name: pack.title,
           description: pack.summary,
           inLanguage: "en",
+          ...(pack.updated && { dateModified: pack.updated }),
           isPartOf: { "@type": "WebSite", "@id": `${SITE}#site`, url: SITE, name: NAME },
           citation: pack.evidence
             .filter((record) => webUrl(record.source?.url))
@@ -292,6 +323,20 @@ const llms = (packs) => `# ${NAME}
 ${packs.map((pack) => `- [${pack.title}](${SITE}${pack.path}): ${pack.question ?? pack.summary}`).join("\n")}
 `;
 
+/** The home page lists every pack, so it changed when the newest pack did. */
+export function sitemap(packs) {
+  const newest = packs
+    .map((pack) => pack.updated)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  const entries = [{ path: "", updated: newest }, ...packs].map(
+    ({ path, updated }) =>
+      `<url><loc>${SITE}${path}</loc>${updated ? `<lastmod>${updated}</lastmod>` : ""}</url>`
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
+}
+
 export function build(output) {
   const packs = readPacks();
   const files = {
@@ -306,7 +351,7 @@ export function build(output) {
     ...Object.fromEntries(packs.map((pack) => [`${pack.path}index.html`, packPage(pack)])),
     "llms.txt": llms(packs),
     "robots.txt": `User-agent: *\nAllow: /\nSitemap: ${SITE}sitemap.xml\n`,
-    "sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${["", ...packs.map((pack) => pack.path)].map((path) => `<url><loc>${SITE}${path}</loc></url>`).join("\n")}\n</urlset>\n`
+    "sitemap.xml": sitemap(packs)
   };
   const target = resolve(output);
   if (basename(target) !== "dist") throw new Error("The output folder must be named dist");
