@@ -57,7 +57,8 @@ must keep all of these:
 14. A sitemap of canonical, indexable pages with true `lastmod` dates. The build takes them
     from Git and omits them when the history is incomplete.
 15. `noindex` on drafts and unreviewed material.
-16. A build check that fails when rules 13 to 15 are broken (`site/build.test.mjs`).
+16. A build check for rules 13 to 15 (`site/build.test.mjs`). It cannot tell whether a date is
+    true.
 17. A post-deployment IndexNow job that sends only added, changed and removed pages.
 
 Submitting the sitemap in Google Search Console and Bing Webmaster Tools is the owner's step.

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +25,7 @@ const pages = filesIn(dist).filter((name) => name.endsWith("index.html"));
 
 test("every pack has one indexable page, listed on the home page and in the sitemap", () => {
   assert.equal(pages.length, total + 1);
-  const titles = new Set();
+  const [titles, descriptions] = [new Set(), new Set()];
   const [home, sitemap] = [read("index.html"), read("sitemap.xml")];
   for (const name of pages) {
     const html = read(name);
@@ -37,8 +38,10 @@ test("every pack has one indexable page, listed on the home page and in the site
     assert.doesNotMatch(html, /noindex/, name);
     JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(html)[1]);
     titles.add(/<title>(.*?)<\/title>/.exec(html)[1]);
+    descriptions.add(/<meta name="description" content="([^"]*)">/.exec(html)[1]);
   }
   assert.equal(titles.size, pages.length, "titles must be unique");
+  assert.equal(descriptions.size, pages.length, "descriptions must be unique");
   assert.match(read("404.html"), /noindex/);
 });
 
@@ -76,6 +79,21 @@ test("a page is dated only when Git can say when its pack changed", () => {
   assert.match(packPage(dated), /"dateModified":"2026-01-02"/);
   assert.equal(sitemap([dated]).match(/<lastmod>2026-01-02<\/lastmod>/g).length, 2);
   assert.equal(packDates(folder).size, 0, "a folder outside Git gives no dates");
+});
+
+test("with full history every pack gets a date", (context) => {
+  let shallow;
+  try {
+    shallow = execFileSync("git", ["rev-parse", "--is-shallow-repository"], {
+      cwd: new URL("..", import.meta.url),
+      encoding: "utf8"
+    }).trim();
+  } catch {
+    shallow = "unknown";
+  }
+  if (shallow !== "false") return context.skip("needs full Git history");
+  for (const pack of readPacks())
+    assert.match(pack.updated ?? "", /^\d{4}-\d{2}-\d{2}$/, pack.path);
 });
 
 test("descriptions end at a word", () => {
